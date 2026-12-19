@@ -24,7 +24,8 @@
 #define SCREEN_WIDTH 128
 #define SCREEN_HEIGHT 64
 #define OLED_RESET -1
-#define SCREEN_ADDRESS 0x3C
+#define OLED_ADDR_PRIMARY 0x3C
+#define OLED_ADDR_SECONDARY 0x3D
 
 // UART pins for HLK-LD2450
 #define RADAR_RX_PIN 17
@@ -39,40 +40,50 @@ Adafruit_SSD1306 display(SCREEN_WIDTH, SCREEN_HEIGHT, &Wire, OLED_RESET);
 HLK_LD2450 radar(Serial1);
 RadarDisplay radarDisplay(&display);
 
+bool oledAvailable = false;
 unsigned long lastUpdate = 0;
-const unsigned long UPDATE_INTERVAL = 50; // Update every 50ms (20 FPS)
+unsigned long lastSerial = 0;
+const unsigned long UPDATE_INTERVAL = 50;  // Update display every 50ms (20 FPS)
+const unsigned long SERIAL_INTERVAL = 100; // Stream JSON telemetry at ~10 Hz
 
 void setup() {
-  // Initialize USB Serial for debugging
+  // Initialize USB Serial for debugging and Web Serial telemetry
   Serial.begin(115200);
   delay(1000);
   Serial.println("ESP32-S3 Radar Tracker Starting...");
   
-  // Initialize I2C for OLED
+  // Initialize I2C and probe OLED addresses without halting if OLED is absent
   Wire.begin(I2C_SDA, I2C_SCL);
-  
-  // Initialize OLED display
-  if(!display.begin(SSD1306_SWITCHCAPVCC, SCREEN_ADDRESS)) {
-    Serial.println(F("SSD1306 allocation failed"));
-    for(;;); // Don't proceed, loop forever
+  const uint8_t oledAddresses[2] = {OLED_ADDR_PRIMARY, OLED_ADDR_SECONDARY};
+  for (int i = 0; i < 2; i++) {
+    uint8_t addr = oledAddresses[i];
+    Wire.beginTransmission(addr);
+    if (Wire.endTransmission() == 0 && display.begin(SSD1306_SWITCHCAPVCC, addr)) {
+      oledAvailable = true;
+      Serial.printf("OLED initialized at 0x%02X\n", addr);
+      break;
+    }
+  }
+
+  if (oledAvailable) {
+    display.clearDisplay();
+    display.setTextSize(1);
+    display.setTextColor(SSD1306_WHITE);
+    display.setCursor(10, 20);
+    display.println(F("Radar Tracker"));
+    display.setCursor(10, 35);
+    display.println(F("Initializing..."));
+    display.display();
+    delay(1000);
+    radarDisplay.begin();
+  } else {
+    Serial.println(F("Warning: OLED not found at 0x3C/0x3D; continuing in serial-only mode."));
   }
   
-  display.clearDisplay();
-  display.setTextSize(1);
-  display.setTextColor(SSD1306_WHITE);
-  display.setCursor(10, 20);
-  display.println(F("Radar Tracker"));
-  display.setCursor(10, 35);
-  display.println(F("Initializing..."));
-  display.display();
-  delay(1000);
-  
-  // Initialize UART for HLK-LD2450
+  // Size RX ring buffer before Serial1.begin() for bursty 256000-baud frames
+  Serial1.setRxBufferSize(1024);
   Serial1.begin(256000, SERIAL_8N1, RADAR_RX_PIN, RADAR_TX_PIN);
-  Serial.println("UART initialized at 256000 baud");
-  
-  // Initialize radar display
-  radarDisplay.begin();
+  Serial.println("UART initialized at 256000 baud (RX buffer 1024 bytes)");
   
   Serial.println("Setup complete!");
   delay(500);
@@ -84,50 +95,44 @@ void loop() {
   // Read radar data
   radar.update();
   
-  // Update display at regular intervals
-  if (currentMillis - lastUpdate >= UPDATE_INTERVAL) {
+  // Update display at regular intervals when OLED is present
+  if (oledAvailable && (currentMillis - lastUpdate >= UPDATE_INTERVAL)) {
     lastUpdate = currentMillis;
     
-    // Clear display
     display.clearDisplay();
-    
-    // Draw radar screen
     radarDisplay.drawRadarScreen();
     
-    // Get target data and plot on radar
     int targetCount = 0;
-    for (int i = 0; i < 3; i++) {
-      if (radar.targets[i].valid) {
-        float distance = radar.targets[i].distance_m;
-        float angle = radar.targets[i].angle_deg;
-        
-        // Only display targets within reasonable range
-        if (distance > 0.1 && distance < 8.0) {
-          radarDisplay.plotTarget(distance, angle, i);
-          targetCount++;
-        }
+    for (int i = 0; i < NUM_TARGETS; i++) {
+      if (RadarDisplay::isTargetInRange(radar.targets[i])) {
+        radarDisplay.plotTarget(radar.targets[i].distance_m, radar.targets[i].angle_deg, i);
+        targetCount++;
       }
     }
     
-    // Draw target info text
     radarDisplay.drawTargetInfo(radar.targets, targetCount);
-    
-    // Display everything
     display.display();
-    
-    // Debug output to Serial
-    if (targetCount > 0) {
-      Serial.printf("Targets: %d | ", targetCount);
-      for (int i = 0; i < 3; i++) {
-        if (radar.targets[i].valid) {
-          Serial.printf("T%d: %.2fm %.1f° | ", 
-                       i+1, 
-                       radar.targets[i].distance_m, 
-                       radar.targets[i].angle_deg);
+  }
+  
+  // Stream JSON telemetry compatible with docs/index.html Web Serial viewer
+  if (currentMillis - lastSerial >= SERIAL_INTERVAL) {
+    lastSerial = currentMillis;
+    Serial.print(F("{\"ld2450\":["));
+    bool first = true;
+    for (int i = 0; i < NUM_TARGETS; i++) {
+      if (RadarDisplay::isTargetInRange(radar.targets[i])) {
+        if (!first) {
+          Serial.print(',');
         }
+        Serial.printf("[%d,%d,%d,%.2f]",
+                      radar.targets[i].x_mm,
+                      radar.targets[i].y_mm,
+                      radar.targets[i].speed_cm_s,
+                      radar.targets[i].distance_m);
+        first = false;
       }
-      Serial.println();
     }
+    Serial.println(F("]}"));
   }
   
   // Small delay to prevent overwhelming the CPU

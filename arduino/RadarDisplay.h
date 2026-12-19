@@ -14,9 +14,17 @@
 #include "HLK_LD2450.h"
 
 #define MAX_RANGE_M 6.0  // Maximum range to display (meters)
+#define MIN_DISPLAY_RANGE_M 0.1f
+#define MAX_DISPLAY_RANGE_M 8.0f
 
 class RadarDisplay {
 public:
+  static bool isTargetInRange(const Target &target) {
+    return target.valid &&
+           target.distance_m > MIN_DISPLAY_RANGE_M &&
+           target.distance_m < MAX_DISPLAY_RANGE_M;
+  }
+
   RadarDisplay(Adafruit_SSD1306 *display) : _display(display) {
     // Center of radar is in upper portion of screen
     _centerX = 64;  // Middle of 128px width
@@ -75,8 +83,8 @@ public:
       float minDist = 100.0;
       int closestIdx = -1;
       
-      for (int i = 0; i < 3; i++) {
-        if (targets[i].valid && targets[i].distance_m < minDist) {
+      for (int i = 0; i < NUM_TARGETS; i++) {
+        if (isTargetInRange(targets[i]) && targets[i].distance_m < minDist) {
           minDist = targets[i].distance_m;
           closestIdx = i;
         }
@@ -94,6 +102,9 @@ public:
         // Show target count
         _display->setCursor(100, 56);
         _display->printf("[%d]", count);
+      } else {
+        _display->setCursor(20, 56);
+        _display->print(F("NO TARGETS"));
       }
     }
   }

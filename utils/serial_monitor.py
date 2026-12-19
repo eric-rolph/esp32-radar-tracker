@@ -17,6 +17,7 @@ def find_serial_port():
 
 def monitor_serial(port):
     """Monitor serial output from ESP32"""
+    ser = None
     try:
         ser = serial.Serial(port, BAUD_RATE, timeout=TIMEOUT)
         print(f"Connected to {port} at {BAUD_RATE} baud")
@@ -27,6 +28,8 @@ def monitor_serial(port):
                 line = ser.readline().decode('utf-8', errors='ignore').strip()
                 if line:
                     print(line)
+            else:
+                time.sleep(0.01)
                     
     except serial.SerialException as e:
         print(f"Error: {e}")
@@ -34,9 +37,8 @@ def monitor_serial(port):
         sys.exit(1)
     except KeyboardInterrupt:
         print("\nMonitoring stopped.")
-        ser.close()
     finally:
-        if 'ser' in locals() and ser.is_open:
+        if ser is not None and ser.is_open:
             ser.close()
 
 if __name__ == "__main__":

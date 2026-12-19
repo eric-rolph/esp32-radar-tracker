@@ -54,8 +54,8 @@ if DISPLAY_MODE != "diagnostic":
 
 uart = busio.UART(UART_TX, UART_RX, baudrate=UART_BAUD, receiver_buffer_size=4096, timeout=0)
 
-CX, CY = 64, 54
-R_MAX = 48
+CX, CY = 64, 60
+R_MAX = 50
 buf = bytearray()
 targets = []
 last_frame_t = 0.0
@@ -86,7 +86,7 @@ def _plot_target(t, idx):
     scale = R_MAX / float(MAX_RANGE_MM)
     px = int(CX + t["x_mm"] * scale)
     py = int(CY - t["y_mm"] * scale)
-    if not (2 <= px < 126 and 2 <= py < 62):
+    if not (2 <= px < 126 and 10 <= py < 62):
         return
     if idx == 0:
         for dx in range(-2, 3):
@@ -122,7 +122,7 @@ def render_oled():
     for deg in (-60, 60):
         rad = math.radians(deg)
         _draw_line(CX, CY, int(CX + R_MAX * math.sin(rad)), int(CY - R_MAX * math.cos(rad)))
-    for r in (16, 32, R_MAX):
+    for r in (R_MAX // 3, (2 * R_MAX) // 3, R_MAX):
         _draw_arc(r, step_deg=6 if DISPLAY_MODE == "alien" else 3)
 
     if DISPLAY_MODE == "sweep":
@@ -148,9 +148,16 @@ print("ESP32-S3 HLK-LD2450 Tracker ready (mode={})".format(DISPLAY_MODE))
 
 while True:
     now = time.monotonic()
-    data = uart.read(256)
-    if data:
-        buf.extend(data)
+    drained = 0
+    got_data = False
+    while uart.in_waiting and drained < 4096:
+        chunk = uart.read(uart.in_waiting)
+        if not chunk:
+            break
+        buf.extend(chunk)
+        drained += len(chunk)
+        got_data = True
+    if got_data:
         found, latest = extract_latest_targets(buf)
         if found:
             targets = latest
