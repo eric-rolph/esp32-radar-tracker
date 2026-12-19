@@ -70,13 +70,10 @@ public:
         if (_bufferIndex >= FRAME_SIZE) {
           if (checkTail()) {
             parseFrame();
+            resetBuffer();
+          } else {
+            resyncAfterFailedTail();
           }
-          resetBuffer();
-        }
-        
-        // Prevent buffer overflow
-        if (_bufferIndex >= 50) {
-          resetBuffer();
         }
       }
     }
@@ -119,13 +116,17 @@ private:
     }
   }
   
-  bool checkHeader() {
+  bool checkHeaderAt(int pos) const {
     for (int i = 0; i < REPORT_HEADER_SIZE; i++) {
-      if (_buffer[i] != REPORT_HEADER[i]) {
+      if (_buffer[pos + i] != REPORT_HEADER[i]) {
         return false;
       }
     }
     return true;
+  }
+
+  bool checkHeader() {
+    return checkHeaderAt(0);
   }
   
   bool checkTail() {
@@ -136,6 +137,38 @@ private:
       }
     }
     return true;
+  }
+
+  void resyncAfterFailedTail() {
+    // Discard the leading byte of the invalid frame and rescan the remaining
+    // 29 bytes for a header (matching circuitpython/ld2450.py).
+    for (int i = 0; i < FRAME_SIZE - 1; i++) {
+      _buffer[i] = _buffer[i + 1];
+    }
+    _bufferIndex = FRAME_SIZE - 1;
+
+    for (int pos = 0; pos <= _bufferIndex - REPORT_HEADER_SIZE; pos++) {
+      if (checkHeaderAt(pos)) {
+        int remaining = _bufferIndex - pos;
+        if (pos > 0) {
+          for (int j = 0; j < remaining; j++) {
+            _buffer[j] = _buffer[pos + j];
+          }
+        }
+        _bufferIndex = remaining;
+        _receivingFrame = true;
+        return;
+      }
+    }
+
+    // Retain the trailing partial header bytes so a split header isn't lost.
+    int keep = REPORT_HEADER_SIZE - 1;
+    int start = _bufferIndex - keep;
+    for (int i = 0; i < keep; i++) {
+      _buffer[i] = _buffer[start + i];
+    }
+    _bufferIndex = keep;
+    _receivingFrame = false;
   }
   
   void parseFrame() {

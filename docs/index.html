@@ -66,6 +66,7 @@
     </select>
     <button id="btn-demo" class="active" onclick="startDemo()">Demo Mode</button>
     <button id="btn-connect" class="primary" onclick="connectSerial()">Connect ESP32 (Web Serial)</button>
+    <button id="btn-disconnect" onclick="disconnectSerial()" disabled>Disconnect</button>
   </div>
 </header>
 
@@ -94,13 +95,18 @@
 
 <script>
 const COLORS = ['#22e884', '#38bdf8', '#fbbf24'];
+const STALE_TIMEOUT_MS = 800;
+const CARDS_RENDER_INTERVAL_MS = 100;
 const cv = document.getElementById('scope');
 const ctx = cv.getContext('2d');
 let mode = 'demo';
-let port = null, reader = null, runningSerial = false;
+let port = null, reader = null, runningSerial = false, closingPromise = null;
 let targets = [];
 const trails = [[], [], []];
 let sweepAngle = -60, sweepDir = 1;
+let lastTargetUpdateMs = 0;
+let lastCardsRenderMs = 0;
+let cardsDirty = false;
 
 function decodeSigned16(lo, hi) {
   const raw = (hi << 8) | lo;
@@ -108,21 +114,45 @@ function decodeSigned16(lo, hi) {
   return raw === 0 ? 0 : -raw;
 }
 
-function updateTargets(list) {
+function toFiniteNumber(val) {
+  if (typeof val === 'number') return Number.isFinite(val) ? val : null;
+  if (typeof val === 'string' && val.trim() !== '') {
+    const n = Number(val);
+    return Number.isFinite(n) ? n : null;
+  }
+  return null;
+}
+
+function setSerialControls(connected) {
+  document.getElementById('btn-disconnect').disabled = !connected;
+  document.getElementById('btn-connect').classList.toggle('active', connected);
+}
+
+function updateTargets(list, forceRender = false) {
+  const nowMs = performance.now();
+  const hadTargets = targets.length > 0;
   targets = list.slice(0, 3);
+  lastTargetUpdateMs = nowMs;
   for (let i = 0; i < 3; i++) {
     const t = targets[i];
     if (t) {
-      trails[i].push({ x: t.x_mm, y: t.y_mm, ts: performance.now() });
+      trails[i].push({ x: t.x_mm, y: t.y_mm, ts: nowMs });
       if (trails[i].length > 26) trails[i].shift();
-    } else if (trails[i].length && performance.now() - trails[i][trails[i].length - 1].ts > 1200) {
+    } else if (trails[i].length && nowMs - trails[i][trails[i].length - 1].ts > 1200) {
       trails[i].length = 0;
     }
   }
-  renderCards();
+  renderCards(forceRender || (hadTargets !== (targets.length > 0)));
 }
 
-function renderCards() {
+function renderCards(force = false) {
+  const nowMs = performance.now();
+  if (!force && (nowMs - lastCardsRenderMs) < CARDS_RENDER_INTERVAL_MS) {
+    cardsDirty = true;
+    return;
+  }
+  cardsDirty = false;
+  lastCardsRenderMs = nowMs;
   const host = document.getElementById('target-cards');
   host.innerHTML = [0, 1, 2].map(i => {
     const t = targets[i];
@@ -145,18 +175,57 @@ function renderCards() {
   }).join('');
 }
 
-function startDemo() {
-  disconnectSerial();
+async function startDemo() {
+  await disconnectSerial(false);
   mode = 'demo';
   document.getElementById('btn-demo').classList.add('active');
   document.getElementById('status-box').textContent = 'MODE: SIMULATED DEMO — 3 moving targets in +/-60 deg cone';
+  renderCards(true);
 }
 
-async function disconnectSerial() {
+async function releaseSerialResources() {
   runningSerial = false;
-  try { if (reader) await reader.cancel(); } catch {}
-  try { if (port) await port.close(); } catch {}
-  reader = null; port = null;
+  const activeReader = reader;
+  const activePort = port;
+  reader = null;
+  port = null;
+  if (activeReader) {
+    try { await activeReader.cancel(); } catch {}
+    try { activeReader.releaseLock(); } catch {}
+  }
+  if (activePort) {
+    try { await activePort.close(); } catch {}
+  }
+  setSerialControls(false);
+}
+
+async function disconnectSerial(updateStatus = true) {
+  if (!closingPromise) {
+    closingPromise = releaseSerialResources().finally(() => {
+      closingPromise = null;
+    });
+  }
+  await closingPromise;
+  if (updateStatus && mode === 'serial') {
+    mode = 'idle';
+    for (let i = 0; i < 3; i++) trails[i].length = 0;
+    updateTargets([], true);
+    document.getElementById('status-box').textContent = 'DISCONNECTED — click Connect ESP32 or Demo Mode';
+  }
+}
+
+if ('serial' in navigator) {
+  navigator.serial.addEventListener('disconnect', async (event) => {
+    if (port && (!event || !event.target || event.target === port)) {
+      await disconnectSerial(false);
+      if (mode === 'serial') {
+        mode = 'idle';
+        for (let i = 0; i < 3; i++) trails[i].length = 0;
+        updateTargets([], true);
+        document.getElementById('status-box').textContent = 'USB device disconnected.';
+      }
+    }
+  });
 }
 
 async function connectSerial() {
@@ -164,14 +233,18 @@ async function connectSerial() {
     document.getElementById('status-box').textContent = 'Web Serial API requires Chrome, Edge, or Opera on desktop.';
     return;
   }
-  await disconnectSerial();
+  await disconnectSerial(false);
   try {
     port = await navigator.serial.requestPort();
     const baudRate = Number(document.getElementById('baud').value);
     await port.open({ baudRate });
     mode = 'serial';
     runningSerial = true;
+    lastTargetUpdateMs = performance.now();
+    for (let i = 0; i < 3; i++) trails[i].length = 0;
+    updateTargets([], true);
     document.getElementById('btn-demo').classList.remove('active');
+    setSerialControls(true);
     document.getElementById('status-box').textContent = `CONNECTED (${baudRate} baud) — streaming live HLK-LD2450 data`;
 
     reader = port.readable.getReader();
@@ -181,12 +254,11 @@ async function connectSerial() {
 
     while (runningSerial) {
       const { value, done } = await reader.read();
-      if (done) break;
+      if (done || !runningSerial) break;
       if (!value) continue;
 
       // 1. Raw binary LD2450 frame scanner (AA FF 03 00 ... 55 CC)
       for (let i = 0; i < value.length; i++) binBuf.push(value[i]);
-      if (binBuf.length > 512) binBuf = binBuf.slice(-256);
       while (binBuf.length >= 30) {
         const idx = binBuf.findIndex((b, k) =>
           k <= binBuf.length - 4 && b === 0xAA && binBuf[k + 1] === 0xFF && binBuf[k + 2] === 0x03 && binBuf[k + 3] === 0x00
@@ -209,8 +281,9 @@ async function connectSerial() {
           binBuf = binBuf.slice(1);
         }
       }
+      if (binBuf.length > 512) binBuf = binBuf.slice(-30);
 
-      // 2. JSON telemetry line parser from CircuitPython code.py: {"ld2450":[[x,y,spd,dist],...]}
+      // 2. JSON telemetry line parser from CircuitPython code.py / Arduino: {"ld2450":[[x,y,spd,dist],...]}
       textBuf += dec.decode(value, { stream: true });
       const lines = textBuf.split(/\r?\n/);
       textBuf = lines.pop() || '';
@@ -219,20 +292,34 @@ async function connectSerial() {
           try {
             const j = JSON.parse(ln.slice(ln.indexOf('{')));
             if (Array.isArray(j.ld2450)) {
-              updateTargets(j.ld2450.map(([x, y, spd]) => ({ x_mm: x, y_mm: y, speed_cm_s: spd })));
+              const validTargets = [];
+              for (const row of j.ld2450) {
+                if (!Array.isArray(row) || row.length < 3) continue;
+                const x = toFiniteNumber(row[0]);
+                const y = toFiniteNumber(row[1]);
+                const spd = toFiniteNumber(row[2]);
+                if (x !== null && y !== null && spd !== null) {
+                  validTargets.push({ x_mm: x, y_mm: y, speed_cm_s: spd });
+                }
+              }
+              updateTargets(validTargets);
             }
           } catch {}
         }
       }
     }
   } catch (err) {
+    runningSerial = false;
     document.getElementById('status-box').textContent = `Serial disconnected: ${err.message || err}`;
+  } finally {
+    await releaseSerialResources();
   }
 }
 
 function drawScope(now) {
   requestAnimationFrame(drawScope);
   const maxMm = Number(document.getElementById('range').value);
+  const nowMs = performance.now();
 
   if (mode === 'demo') {
     const t = now / 1000;
@@ -241,6 +328,18 @@ function drawScope(now) {
       { x_mm: Math.round(-900 + Math.cos(t * 0.31) * 1100), y_mm: Math.round(3700 + Math.sin(t * 0.28) * 700), speed_cm_s: Math.round(Math.cos(t * 0.28) * 20) },
       { x_mm: Math.round(1150 + Math.sin(t * 0.22) * 500), y_mm: Math.round(4550 + Math.cos(t * 0.25) * 450), speed_cm_s: Math.round(-Math.sin(t * 0.25) * 11) },
     ]);
+  } else if (mode === 'serial') {
+    if (targets.length > 0 && lastTargetUpdateMs > 0 && (nowMs - lastTargetUpdateMs) > STALE_TIMEOUT_MS) {
+      updateTargets([], true);
+    }
+    for (let i = 0; i < 3; i++) {
+      if (trails[i].length && (nowMs - trails[i][trails[i].length - 1].ts) > 1200) {
+        trails[i].length = 0;
+      }
+    }
+  }
+  if (cardsDirty) {
+    renderCards(false);
   }
 
   const w = cv.width, h = cv.height;
@@ -323,6 +422,7 @@ function drawScope(now) {
   }
   ctx.restore();
 }
+renderCards(true);
 requestAnimationFrame(drawScope);
 </script>
 <!-- Cloudflare Web Analytics --><script type='module' src='https://static.cloudflareinsights.com/beacon.min.js' data-cf-beacon='{"token": "cff9f5872e544bc196bd422e80367df6"}'></script><!-- End Cloudflare Web Analytics -->
