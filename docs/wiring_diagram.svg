@@ -15,7 +15,7 @@
   <!-- ESP32-S3 ProS3 Board -->
   <rect x="330" y="68" width="220" height="224" rx="10" fill="#0f1d2e" stroke="#38bdf8" stroke-width="2"/>
   <text x="440" y="96" fill="#f8fafc" font-size="15" font-weight="bold" text-anchor="middle">ESP32-S3 (ProS3)</text>
-  <text x="440" y="114" fill="#94a3b8" font-size="11" text-anchor="middle">Arduino C++ / CircuitPython 9.x</text>
+  <text x="440" y="114" fill="#94a3b8" font-size="11" text-anchor="middle">CircuitPython pins</text>
   <text x="344" y="162" fill="#f43f5e" font-size="12" font-weight="bold">5V</text>
   <text x="344" y="194" fill="#94a3b8" font-size="12" font-weight="bold">GND</text>
   <text x="344" y="226" fill="#38bdf8" font-size="12" font-weight="bold">GPIO 44 (RX)</text>
