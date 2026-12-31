@@ -1,0 +1,13 @@
+{
+  "name": "radar-installer-tools",
+  "private": true,
+  "scripts": {
+    "build": "esbuild --bundle --format=esm --platform=browser --target=es2022 --minify --legal-comments=linked --outfile=../../docs/install/assets/esp.js esp.js"
+  },
+  "dependencies": {
+    "@espressif/esptool-js": "0.8.3"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2"
+  }
+}

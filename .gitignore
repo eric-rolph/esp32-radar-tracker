@@ -77,3 +77,5 @@ com_port.txt
 tmp/
 temp/
 /arduino/custom.ini
+/utils/installer/node_modules/
+/docs/install/assets/
