@@ -1,15 +1,7 @@
-"""Unified ESP32-S3 + HLK-LD2450 Radar Tracker for CircuitPython 9.x.
+"""CircuitPython radar tracker. Copy code.py, ld2450.py and presence.py.
 
-Copy `code.py` and `ld2450.py` to your CIRCUITPY drive root.
-Select your OLED display style via DISPLAY_MODE below:
-  - "alien"      : Sci-fi motion tracker with dotted range arcs & pulsing blips
-  - "sweep"      : Classic rotating radar sweep with distance readout
-  - "minimal"    : Clean numeric target list (lowest CPU usage)
-  - "diagnostic" : Serial debug telemetry only (works without an OLED attached)
-
-Also streams compact JSON telemetry over USB serial at ~10 Hz so the live
-Web Serial Radar Scope (https://eric-rolph.github.io/esp32-radar-tracker/)
-plots all 3 targets in real time directly in Chrome/Edge.
+Use diagnostic for USB only. 128x64 SSD1306 supports alien, sweep and minimal.
+128x32 uses compact text. Presence reports never receive artificial positions.
 """
 
 import json
@@ -17,18 +9,36 @@ import math
 import time
 import board
 import busio
-import adafruit_ssd1306
 
-from ld2450 import extract_latest_targets
+SENSOR = "LD2450"  # LD2450 | LD2410 | LD2410S | LD1125H | MR24HPC1 | GPIO
+DISPLAY_MODE = "alien"  # alien | sweep | minimal | diagnostic
+OLED_HEIGHT = 64
+MAX_RANGE_MM = 6000
+ZONE_CM = 120
+HYSTERESIS_CM = 20
+STALE_TIMEOUT_S = 0.5 if SENSOR in ("LD2450", "LD2410") else 3.0
+STREAM_JSON_SERIAL = True
+UART_BAUD = 256000 if SENSOR in ("LD2450", "LD2410") else (9600 if SENSOR == "MR24HPC1" else 115200)
 
-# --- User Configuration ---
-DISPLAY_MODE = "alien"       # "alien" | "sweep" | "minimal" | "diagnostic"
-MAX_RANGE_MM = 6000          # 6.0 meters display radius
-STALE_TIMEOUT_S = 0.5        # Clear targets if radar UART goes quiet
-UART_TX = board.IO43
-UART_RX = board.IO44
-UART_BAUD = 256000
-STREAM_JSON_SERIAL = True    # Compatible with the Web Serial Live Radar Scope
+# Set these explicitly on boards without TX/RX aliases, e.g. GP0/GP1 on Pico.
+UART_TX = getattr(board, "IO43", getattr(board, "TX", None))
+UART_RX = getattr(board, "IO44", getattr(board, "RX", None))
+PRESENCE_PIN = getattr(board, "D5", None)
+PRESENCE_ACTIVE_HIGH = True
+
+if OLED_HEIGHT not in (32, 64):
+    raise ValueError("OLED_HEIGHT must be 32 or 64")
+if SENSOR == "LD2450":
+    from ld2450 import extract_latest_targets
+elif SENSOR == "GPIO":
+    import digitalio
+    if PRESENCE_PIN is None:
+        raise ValueError("Set PRESENCE_PIN to your sensor output pin")
+    pin = digitalio.DigitalInOut(PRESENCE_PIN)
+    pin.switch_to_input()
+else:
+    from presence import Presence, QUERY
+    decoder = Presence(SENSOR)
 
 # Optional onboard NeoPixel proximity indicator
 try:
@@ -41,27 +51,37 @@ except Exception:
 # Initialize OLED with automatic 0x3D -> 0x3C address fallback
 oled = None
 if DISPLAY_MODE != "diagnostic":
-    i2c = board.STEMMA_I2C()
-    for addr in (0x3D, 0x3C):
-        try:
-            oled = adafruit_ssd1306.SSD1306_I2C(128, 64, i2c, addr=addr)
-            print("OLED initialized at 0x{:02X}".format(addr))
-            break
-        except Exception:
-            continue
+    try:
+        import adafruit_ssd1306
+        i2c = board.STEMMA_I2C() if hasattr(board, "STEMMA_I2C") else board.I2C()
+        for addr in (0x3D, 0x3C):
+            try:
+                oled = adafruit_ssd1306.SSD1306_I2C(128, OLED_HEIGHT, i2c, addr=addr)
+                break
+            except (OSError, ValueError):
+                continue
+    except (ImportError, AttributeError, OSError, ValueError, RuntimeError) as exc:
+        print("OLED unavailable:", exc)
     if oled is None:
-        print("Warning: OLED not found at 0x3D/0x3C; continuing in serial-only mode.")
+        print("Continuing in serial-only mode.")
 
-uart = busio.UART(UART_TX, UART_RX, baudrate=UART_BAUD, receiver_buffer_size=4096, timeout=0)
+uart = None
+if SENSOR != "GPIO":
+    if UART_RX is None or (SENSOR == "MR24HPC1" and UART_TX is None):
+        raise ValueError("Set UART_RX and UART_TX for your board")
+    uart = busio.UART(UART_TX, UART_RX, baudrate=UART_BAUD, receiver_buffer_size=1024, timeout=0)
 
 CX, CY = 64, 60
 R_MAX = 50
 buf = bytearray()
 targets = []
-last_frame_t = 0.0
+last_frame_t = None
 sweep_deg = -60
 last_draw = time.monotonic()
-last_serial = 0.0
+last_serial = last_query = 0.0
+state, range_cm = "unknown", None
+in_zone = False
+entries = 0
 
 
 def _draw_arc(radius, step_deg=6):
@@ -108,6 +128,15 @@ def render_oled():
         return
     oled.fill(0)
 
+    if SENSOR != "LD2450" or OLED_HEIGHT == 32:
+        oled.text(SENSOR + " " + state, 0, 0, 1)
+        distance = "{} cm".format(range_cm) if range_cm else "--"
+        oled.text(distance + ("  ALERT" if in_zone else ""), 0, 11, 1)
+        label = "Targets {}".format(len(targets)) if SENSOR == "LD2450" else "Entries {}".format(entries)
+        oled.text(label, 0, 22, 1)
+        oled.show()
+        return
+
     if DISPLAY_MODE == "minimal":
         oled.text("LD2450 TARGETS: {}".format(len(targets)), 0, 0, 1)
         for i, t in enumerate(targets[:3]):
@@ -144,47 +173,74 @@ def render_oled():
     oled.show()
 
 
-print("ESP32-S3 HLK-LD2450 Tracker ready (mode={})".format(DISPLAY_MODE))
+print("{} ready (mode={})".format(SENSOR, DISPLAY_MODE))
 
 while True:
     now = time.monotonic()
-    drained = 0
-    got_data = False
-    while uart.in_waiting and drained < 4096:
-        chunk = uart.read(uart.in_waiting)
-        if not chunk:
-            break
-        buf.extend(chunk)
-        drained += len(chunk)
-        got_data = True
-    if got_data:
-        found, latest = extract_latest_targets(buf)
-        if found:
-            targets = latest
-            last_frame_t = now
+    if SENSOR == "GPIO":
+        state = "present" if pin.value == PRESENCE_ACTIVE_HIGH else "clear"
+    else:
+        if SENSOR == "LD2450":
+            if last_frame_t is not None and now - last_frame_t > STALE_TIMEOUT_S:
+                targets = []
+                last_frame_t = None
+                del buf[:]
+        else:
+            decoder.expire(now, STALE_TIMEOUT_S)
+            if SENSOR == "MR24HPC1" and now - last_query >= 1:
+                uart.write(QUERY)
+                last_query = now
+        chunk = uart.read(min(256, uart.in_waiting)) if uart.in_waiting else None
+        if SENSOR == "LD2450":
+            if chunk:
+                buf.extend(chunk)
+                found, latest = extract_latest_targets(buf)
+                if found:
+                    targets = latest
+                    last_frame_t = now
+            state = "unknown" if last_frame_t is None else ("present" if targets else "clear")
+            range_cm = int(min(t["distance_m"] for t in targets) * 100 + 0.5) if targets else None
+        else:
+            if chunk:
+                decoder.feed(chunk, now)
+            state, range_cm = decoder.state, decoder.cm
 
-    if last_frame_t > 0.0 and (now - last_frame_t) > STALE_TIMEOUT_S:
-        targets = []
-        last_frame_t = 0.0
+    threshold = ZONE_CM + (HYSTERESIS_CM if in_zone else 0)
+    if SENSOR in ("GPIO", "MR24HPC1"):
+        inside = state not in ("clear", "unknown")
+    else:
+        inside = range_cm is not None and range_cm <= threshold
+    if inside and not in_zone:
+        entries += 1
+    in_zone = inside
 
     if pixel is not None:
-        if targets:
-            d = min(t["distance_m"] for t in targets)
-            if d < 1.2:
-                pixel.fill((35, 0, 0))
-            elif d < 2.8:
-                pixel.fill((28, 16, 0))
-            else:
-                pixel.fill((0, 25, 10))
+        if in_zone:
+            pixel.fill((35, 0, 0))
+        elif range_cm and range_cm < 280:
+            pixel.fill((28, 16, 0))
+        elif state not in ("unknown", "clear"):
+            pixel.fill((0, 25, 10))
         else:
             pixel.fill((0, 6, 3))
 
-    if STREAM_JSON_SERIAL and (now - last_serial) >= 0.1:
+    if STREAM_JSON_SERIAL and now - last_serial >= 0.1:
         last_serial = now
-        payload = [[t["x_mm"], t["y_mm"], t["speed_cm_s"], round(t["distance_m"], 2)] for t in targets]
-        print(json.dumps({"ld2450": payload}))
+        payload = {"sensor": SENSOR, "state": state, "range_cm": range_cm,
+                   "zone": in_zone, "entries": entries}
+        if SENSOR == "LD2450":
+            payload["ld2450"] = [[t["x_mm"], t["y_mm"], t["speed_cm_s"],
+                                  round(t["distance_m"], 2)] for t in targets]
+        elif SENSOR != "GPIO":
+            payload["frames"] = decoder.frames
+            payload["rejected"] = decoder.rejected
+        print(json.dumps(payload))
 
-    if (now - last_draw) >= 0.066:
+    if now - last_draw >= 0.1:
         last_draw = now
-        render_oled()
+        try:
+            render_oled()
+        except (OSError, RuntimeError) as exc:
+            print("OLED disabled. Check wiring and font5x8.bin.", exc)
+            oled = None
     time.sleep(0.01)

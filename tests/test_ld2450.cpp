@@ -29,9 +29,11 @@ static void push_frame(HardwareSerial &s, int16_t x1, int16_t y1, int16_t spd1) 
   push_multi_frame(s, x1, y1, spd1, 0, 0, 0, 0, 0, 0);
 }
 
+// Keep the global declaration from the original sketch source-compatible.
+HardwareSerial ser;
+HLK_LD2450 radar(ser);
+
 int main() {
-  HardwareSerial ser;
-  HLK_LD2450 radar(ser);
 
   // Leading garbage bytes + valid negative-X, positive-Y target (-1500mm, +2000mm -> 2.50m)
   ser.push(0xFF);

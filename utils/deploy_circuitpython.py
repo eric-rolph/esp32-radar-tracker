@@ -47,7 +47,7 @@ def _upload_file(ser, local_path, remote_path):
 
 
 def deploy_code(port, code_file_path, monitor_duration=10):
-    """Deploy CircuitPython code (and ld2450.py helper module) to ESP32."""
+    """Deploy CircuitPython code and parser modules to a CircuitPython board."""
     ser = None
     try:
         # Verify the target file exists before opening serial port
@@ -67,14 +67,16 @@ def deploy_code(port, code_file_path, monitor_duration=10):
         while ser.in_waiting:
             ser.read(ser.in_waiting)
 
-        # Upload ld2450.py helper module alongside main script (or standalone)
+        # Upload helpers beside code.py, or update one selected helper in isolation.
         selected_name = os.path.basename(code_file_path)
-        ld2450_path = os.path.join(os.path.dirname(code_file_path), 'ld2450.py')
-        if selected_name == 'ld2450.py':
-            _upload_file(ser, code_file_path, '/ld2450.py')
+        helpers = ("ld2450.py", "presence.py")
+        if selected_name in helpers:
+            _upload_file(ser, code_file_path, "/" + selected_name)
         else:
-            if os.path.isfile(ld2450_path):
-                _upload_file(ser, ld2450_path, '/ld2450.py')
+            for helper in helpers:
+                path = os.path.join(os.path.dirname(code_file_path), helper)
+                if os.path.isfile(path):
+                    _upload_file(ser, path, "/" + helper)
             _upload_file(ser, code_file_path, '/code.py')
 
         # Reload with Ctrl+D
