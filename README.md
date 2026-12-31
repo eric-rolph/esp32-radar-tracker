@@ -7,6 +7,10 @@
 
 Track up to three targets with an LD2450, measure distance with a presence radar, or monitor a simple digital motion output. Run it on a microcontroller with a screen, stream USB data to a browser, or use both.
 
+**[Install firmware from your browser](https://eric-rolph.github.io/esp32-radar-tracker/install/)**. Choose a board, radar or display and check all three fields before wiring. The installer matches one of the 13 [v3.0.0 builds](https://github.com/eric-rolph/esp32-radar-tracker/releases/tag/v3.0.0) and shows its wiring, USB instructions and manual downloads.
+
+Use desktop Chrome or Edge over HTTPS. Close serial monitors and back up the board first. ESP32 and Uno/Mega use Web Serial. Teensy 4.1 uses WebHID in programming mode. Pico, Feather and compatible Nucleo boot drives use a file copy when the browser allows directory access and the drive identifies the board. Otherwise use the included installation PDF and firmware files. Hardware verification is pending. See the [installer build and testing guide](utils/installer/README.md).
+
 **[Open the Web Serial scope](https://eric-rolph.github.io/esp32-radar-tracker/)** or open [docs/index.html](docs/index.html) from this checkout. Try the tracking, distance and presence demos without a board. Use **Record CSV** to capture readings locally.
 
 [![The browser radar scope showing three simulated targets on a 6-metre fan, with distance, angle and speed for each](docs/radar_scope_preview.png)](https://eric-rolph.github.io/esp32-radar-tracker/)

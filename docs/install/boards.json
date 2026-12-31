@@ -1,0 +1,373 @@
+[
+  {
+    "id": "esp32-s3-devkitc-1",
+    "board": "ESP32-S3 DevKitC-1 N8",
+    "sensor": "LD2450",
+    "display": "SSD1306 128x64",
+    "method": "esp",
+    "note": "Use the native USB socket, not UART.",
+    "warning": "Use 3.3 V logic. Leave radar RX open. Use 3.3 V OLED pull-ups. The sketch probes 0x3C and 0x3D.",
+    "check": "Move in front of the sensor. Look for positions and speed. If state stays unknown, check TX to RX and the radar baud rate.",
+    "chip": "ESP32-S3",
+    "flash": "8MB",
+    "connections": [
+      {
+        "part": "LD2450",
+        "bus": "256000 baud",
+        "rows": [
+          ["5 V supply", "VCC", "power", "regulated"],
+          ["Board GND", "GND", "ground", "common ground"],
+          ["GPIO17", "TX", "in", "UART data"]
+        ]
+      },
+      {
+        "part": "SSD1306 128x64",
+        "bus": "I2C",
+        "rows": [
+          ["3.3 V rail", "VCC", "power", "3.3 V module"],
+          ["Board GND", "GND", "ground", "common ground"],
+          ["GPIO8", "SDA", "both", "data"],
+          ["GPIO9", "SCL", "out", "clock"]
+        ]
+      }
+    ]
+  },
+  {
+    "id": "pros3",
+    "board": "Unexpected Maker ProS3",
+    "sensor": "LD2450",
+    "display": "SSD1306 128x64",
+    "method": "esp",
+    "note": "Keep GPIO17 and GPIO18 free for the onboard LED.",
+    "warning": "Use 3.3 V logic. Leave radar RX open. Use 3.3 V OLED pull-ups. The sketch probes 0x3C and 0x3D.",
+    "check": "Move in front of the sensor. Look for positions and speed. If state stays unknown, check TX to RX and the radar baud rate.",
+    "chip": "ESP32-S3",
+    "flash": "16MB",
+    "connections": [
+      {
+        "part": "LD2450",
+        "bus": "256000 baud",
+        "rows": [
+          ["5 V supply", "VCC", "power", "regulated"],
+          ["Board GND", "GND", "ground", "common ground"],
+          ["GPIO44", "TX", "in", "UART data"]
+        ]
+      },
+      {
+        "part": "SSD1306 128x64",
+        "bus": "I2C",
+        "rows": [
+          ["3.3 V rail", "VCC", "power", "3.3 V module"],
+          ["Board GND", "GND", "ground", "common ground"],
+          ["GPIO8", "SDA", "both", "data"],
+          ["GPIO9", "SCL", "out", "clock"]
+        ]
+      }
+    ]
+  },
+  {
+    "id": "esp32dev",
+    "board": "ESP32 Dev Module",
+    "sensor": "LD2450",
+    "display": "SH1106G 128x64",
+    "method": "esp",
+    "note": "Classic ESP32 with 4 MB flash.",
+    "warning": "Use 3.3 V logic. Leave radar RX open. Use 3.3 V OLED pull-ups. The sketch probes 0x3C and 0x3D.",
+    "check": "Move in front of the sensor. Look for positions and speed. If state stays unknown, check TX to RX and the radar baud rate.",
+    "chip": "ESP32",
+    "flash": "4MB",
+    "connections": [
+      {
+        "part": "LD2450",
+        "bus": "256000 baud",
+        "rows": [
+          ["5 V supply", "VCC", "power", "regulated"],
+          ["Board GND", "GND", "ground", "common ground"],
+          ["GPIO26", "TX", "in", "UART data"]
+        ]
+      },
+      {
+        "part": "SH1106G 128x64",
+        "bus": "I2C",
+        "rows": [
+          ["3.3 V rail", "VCC", "power", "3.3 V module"],
+          ["Board GND", "GND", "ground", "common ground"],
+          ["GPIO21", "SDA", "both", "data"],
+          ["GPIO22", "SCL", "out", "clock"]
+        ]
+      }
+    ]
+  },
+  {
+    "id": "esp32-c3",
+    "board": "ESP32-C3-DevKitM-1",
+    "sensor": "LD2410",
+    "display": "No display",
+    "method": "esp",
+    "note": "Use the onboard USB-to-serial bridge.",
+    "warning": "Use 3.3 V logic. Leave radar RX open. Keep the onboard USB serial bridge free for the scope.",
+    "check": "Look for presence and distance without a bearing. If state stays unknown, check TX, sensor supply and baud rate.",
+    "chip": "ESP32-C3",
+    "flash": "4MB",
+    "connections": [
+      {
+        "part": "LD2410",
+        "bus": "256000 baud",
+        "rows": [
+          ["5 V supply", "VCC", "power", "regulated"],
+          ["Board GND", "GND", "ground", "common ground"],
+          ["GPIO4", "UART TX", "in", "UART data"]
+        ]
+      }
+    ]
+  },
+  {
+    "id": "pico",
+    "board": "Raspberry Pi Pico",
+    "sensor": "LD2450",
+    "display": "SSD1306 128x32",
+    "method": "pico",
+    "note": "GP numbers are GPIO labels, not physical pin numbers.",
+    "warning": "Use 3.3 V logic. Leave radar RX open. Use 3.3 V OLED pull-ups. The sketch probes 0x3C and 0x3D.",
+    "check": "Move in front of the sensor. Look for positions and speed. If state stays unknown, check TX to RX and the radar baud rate.",
+    "connections": [
+      {
+        "part": "LD2450",
+        "bus": "256000 baud",
+        "rows": [
+          ["5 V supply", "VCC", "power", "regulated"],
+          ["Board GND", "GND", "ground", "common ground"],
+          ["GP1", "TX", "in", "UART data"]
+        ]
+      },
+      {
+        "part": "SSD1306 128x32",
+        "bus": "I2C",
+        "rows": [
+          ["3.3 V rail", "VCC", "power", "3.3 V module"],
+          ["Board GND", "GND", "ground", "common ground"],
+          ["GP4", "SDA", "both", "data"],
+          ["GP5", "SCL", "out", "clock"]
+        ]
+      }
+    ]
+  },
+  {
+    "id": "feather-m0",
+    "board": "Adafruit Feather M0 Basic Proto",
+    "sensor": "LD1125H",
+    "display": "ST7735 128x160",
+    "method": "m0",
+    "note": "Black-tab ST7735. Use the pins marked SCK and MOSI.",
+    "warning": "Use 3.3 V logic. Leave radar RX open. Use a 3.3 V-compatible panel. Connect backlight power per panel instructions. Leave MISO open.",
+    "check": "Move in front of the sensor. Expect distance and motion status. Silent periods can show unknown after three seconds.",
+    "connections": [
+      {
+        "part": "LD1125H",
+        "bus": "115200 baud",
+        "rows": [
+          ["5 V supply", "VCC", "power", "regulated"],
+          ["Board GND", "GND", "ground", "common ground"],
+          ["RX / D0", "UTX", "in", "UART data"]
+        ]
+      },
+      {
+        "part": "ST7735 128x160",
+        "bus": "SPI",
+        "rows": [
+          ["3.3 V rail", "VCC", "power", "3.3 V module"],
+          ["Board GND", "GND", "ground", "common ground"],
+          ["SCK", "SCK / CLK", "out", "clock"],
+          ["MOSI", "MOSI / DIN", "out", "data"],
+          ["D10", "CS", "out", "select"],
+          ["D9", "DC", "out", "command"],
+          ["D6", "RST", "out", "reset"]
+        ]
+      }
+    ]
+  },
+  {
+    "id": "nucleo-f411re",
+    "board": "STM32 Nucleo-F411RE",
+    "sensor": "LD2450",
+    "display": "ILI9341 240x320",
+    "method": "stm",
+    "note": "D8 / PA9 is reserved for USART1 TX.",
+    "warning": "Use 3.3 V logic. Leave radar RX open. Use a 3.3 V-compatible panel. Connect backlight power per panel instructions. Leave MISO open.",
+    "check": "Move in front of the sensor. Look for positions and speed. If state stays unknown, check TX to RX and the radar baud rate.",
+    "connections": [
+      {
+        "part": "LD2450",
+        "bus": "256000 baud",
+        "rows": [
+          ["5 V supply", "VCC", "power", "regulated"],
+          ["Board GND", "GND", "ground", "common ground"],
+          ["D2 / PA10", "TX", "in", "UART data"]
+        ]
+      },
+      {
+        "part": "ILI9341 240x320",
+        "bus": "SPI",
+        "rows": [
+          ["3.3 V rail", "VCC", "power", "3.3 V module"],
+          ["Board GND", "GND", "ground", "common ground"],
+          ["D13 / PA5", "SCK / CLK", "out", "clock"],
+          ["D11 / PA7", "MOSI / DIN", "out", "data"],
+          ["D10", "CS", "out", "select"],
+          ["D9", "DC", "out", "command"],
+          ["D7", "RST", "out", "reset"]
+        ]
+      }
+    ]
+  },
+  {
+    "id": "teensy41",
+    "board": "Teensy 4.1",
+    "sensor": "LD2450",
+    "display": "ST7789 240x240",
+    "method": "teensy",
+    "note": "Use a four-wire SPI panel with a CS pin.",
+    "warning": "Use 3.3 V logic. Leave radar RX open. Use a 3.3 V-compatible panel. Connect backlight power per panel instructions. Leave MISO open.",
+    "check": "Move in front of the sensor. Look for positions and speed. If state stays unknown, check TX to RX and the radar baud rate.",
+    "connections": [
+      {
+        "part": "LD2450",
+        "bus": "256000 baud",
+        "rows": [
+          ["5 V supply", "VCC", "power", "regulated"],
+          ["Board GND", "GND", "ground", "common ground"],
+          ["0 / RX1", "TX", "in", "UART data"]
+        ]
+      },
+      {
+        "part": "ST7789 240x240",
+        "bus": "SPI",
+        "rows": [
+          ["3.3 V rail", "VCC", "power", "3.3 V module"],
+          ["Board GND", "GND", "ground", "common ground"],
+          ["13", "SCK / CLK", "out", "clock"],
+          ["11", "MOSI / DIN", "out", "data"],
+          ["10", "CS", "out", "select"],
+          ["9", "DC", "out", "command"],
+          ["8", "RST", "out", "reset"]
+        ]
+      }
+    ]
+  },
+  {
+    "id": "mega2560",
+    "board": "Arduino Mega 2560",
+    "sensor": "LD2410S",
+    "display": "No display",
+    "method": "avr",
+    "note": "Use the low-power LD2410S, not LD2410.",
+    "warning": "Use a separate regulated 3.3 V radar supply and a UART level translator to 5 V logic. Leave TX1 and radar RX disconnected. Never feed 5 V into the LD2410S.",
+    "check": "Look for presence and distance without a bearing. If state stays unknown, check TX, sensor supply and baud rate.",
+    "connections": [
+      {
+        "part": "LD2410S",
+        "bus": "115200 baud",
+        "rows": [
+          ["3.3 V supply", "VCC", "power", "regulated"],
+          ["Board GND", "GND", "ground", "common ground"],
+          ["D19 / RX1", "OT1 / TX", "in", "level shift"]
+        ]
+      }
+    ]
+  },
+  {
+    "id": "mega-seeed",
+    "board": "Arduino Mega 2560",
+    "sensor": "MR24HPC1",
+    "display": "No display",
+    "method": "avr",
+    "note": "Both UART directions are needed for status queries.",
+    "warning": "Match both UART lines to the module logic with a two-channel translator, one channel each way. Never send 5 V TX directly to a lower-voltage RX. Use 5 V, 200 mA or more for VCC.",
+    "check": "Expect moving, still or clear. If unknown persists, check both UART directions and the level translator.",
+    "connections": [
+      {
+        "part": "MR24HPC1",
+        "bus": "9600 baud",
+        "rows": [
+          ["5 V supply", "VCC", "power", "regulated"],
+          ["Board GND", "GND", "ground", "common ground"],
+          ["D19 / RX1", "TX", "in", "level shift"],
+          ["D18 / TX1", "RX", "out", "level shift"]
+        ]
+      }
+    ]
+  },
+  {
+    "id": "uno",
+    "board": "Arduino Uno R3",
+    "sensor": "Digital OUT (active high)",
+    "display": "No display",
+    "method": "avr",
+    "note": "ATmega328P only. D0 and D1 remain free for USB.",
+    "warning": "Use a driven, active-high output compatible with 5 V Uno logic. Match supply voltage to the module datasheet. Translate levels as needed. Never leave D2 floating.",
+    "check": "A high D2 should show present. A low D2 should show clear. Check the idle level if presence never clears.",
+    "connections": [
+      {
+        "part": "Digital OUT",
+        "bus": "Digital",
+        "rows": [
+          ["Rated supply", "VCC", "power", "regulated"],
+          ["Board GND", "GND", "ground", "common ground"],
+          ["D2", "OUT", "in", "active high"]
+        ]
+      }
+    ]
+  },
+  {
+    "id": "feather-nrf52840",
+    "board": "Feather nRF52840 Express",
+    "sensor": "LD2410S",
+    "display": "SH1107 64x128",
+    "method": "nrf",
+    "note": "Requires S140 6.1.1. The OLED rotates to landscape.",
+    "warning": "Use 3.3 V logic. Leave radar RX open. Use 3.3 V OLED pull-ups. The sketch probes 0x3C and 0x3D.",
+    "check": "Look for presence and distance without a bearing. If state stays unknown, check TX, sensor supply and baud rate.",
+    "connections": [
+      {
+        "part": "LD2410S",
+        "bus": "115200 baud",
+        "rows": [
+          ["3.3 V supply", "VCC", "power", "regulated"],
+          ["Board GND", "GND", "ground", "common ground"],
+          ["RX", "OT1 / TX", "in", "UART data"]
+        ]
+      },
+      {
+        "part": "SH1107 64x128",
+        "bus": "I2C",
+        "rows": [
+          ["3.3 V rail", "VCC", "power", "3.3 V module"],
+          ["Board GND", "GND", "ground", "common ground"],
+          ["SDA", "SDA", "both", "data"],
+          ["SCL", "SCL", "out", "clock"]
+        ]
+      }
+    ]
+  },
+  {
+    "id": "demo",
+    "board": "ESP32-S3 DevKitC-1 N8",
+    "sensor": "Simulated targets",
+    "display": "No display",
+    "method": "esp",
+    "note": "DevKitC-1 N8. Two synthetic targets over USB.",
+    "warning": "Use native USB for flashing and viewing. No sensor, display or jumper wires are needed.",
+    "check": "The DEMO sensor should show two moving targets. Choose Connect board to leave the three-target browser simulation.",
+    "chip": "ESP32-S3",
+    "flash": "8MB",
+    "connections": [
+      {
+        "part": "USB demo",
+        "bus": "USB",
+        "rows": [
+          ["Computer", "S3 native USB", "both", "USB data cable"]
+        ]
+      }
+    ]
+  }
+]

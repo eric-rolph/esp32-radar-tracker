@@ -1,10 +1,12 @@
-name: Deploy Web Serial Radar Scope to GitHub Pages
+name: Deploy radar scope and firmware installer to GitHub Pages
 
 on:
   push:
     branches: [main]
     paths:
       - "docs/**"
+      - "utils/installer/**"
+      - "tests/installer*"
       - ".github/workflows/pages.yml"
   workflow_dispatch:
 
@@ -28,6 +30,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Build and verify the browser installer
+        run: |
+          npm ci --prefix utils/installer --ignore-scripts --no-audit --no-fund
+          npm run build --prefix utils/installer
+          python3 utils/installer/prepare.py
+          node --test tests/installer.test.mjs
       - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:

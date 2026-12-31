@@ -15,6 +15,32 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  installer:
+    name: Installer and browser tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Stage the pinned release and test device protocols
+        run: |
+          npm ci --prefix utils/installer --ignore-scripts --no-audit --no-fund
+          npm run build --prefix utils/installer
+          python3 utils/installer/prepare.py
+          node --test tests/installer.test.mjs
+      - name: Test the installer with desktop Chrome
+        run: |
+          python3 -m venv "$RUNNER_TEMP/browser"
+          "$RUNNER_TEMP/browser/bin/pip" install playwright==1.61.0
+          INSTALLER_PREVIEW=preview "$RUNNER_TEMP/browser/bin/python" tests/installer_smoke.py
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always() && github.event_name == 'pull_request'
+        with:
+          name: installer-preview
+          path: preview/*.png
+          retention-days: 3
+
   protocol-tests:
     name: Radar protocols, configuration and scope
     runs-on: ubuntu-latest
