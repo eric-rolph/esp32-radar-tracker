@@ -1,140 +1,102 @@
-/*
- * ESP32-S3 HLK-LD2450 Radar Tracker with OLED Display
- * 
- * A radar motion tracker inspired by the Alien Motion Tracker
- * Features circular radar display with up to 3 target tracking
- * 
- * Hardware:
- * - ESP32-S3 ProS3 (UnexpectedMaker)
- * - HLK-LD2450 24GHz Radar Sensor
- * - Adafruit 128x64 Monochrome OLED (SSD1306)
- * 
- * Connections:
- * Radar: TX->GPIO17, RX->GPIO18, VCC->5V, GND->GND
- * OLED:  SDA->GPIO8, SCL->GPIO9, VCC->3.3V, GND->GND
- */
-
-#include <Wire.h>
-#include <Adafruit_GFX.h>
-#include <Adafruit_SSD1306.h>
-#include "HLK_LD2450.h"
+// See TrackerConfig.h for standalone Arduino IDE settings.
+#include <Arduino.h>
+#include "TrackerConfig.h"
+#include "RadarCore.h"
+#include "Telemetry.h"
 #include "RadarDisplay.h"
 
-// OLED Display settings
-#define SCREEN_WIDTH 128
-#define SCREEN_HEIGHT 64
-#define OLED_RESET -1
-#define OLED_ADDR_PRIMARY 0x3C
-#define OLED_ADDR_SECONDARY 0x3D
+#if RADAR_KIND == LD2450
+radar_tracker::Decoder sensor(radar_tracker::Source::Tracking);
+#elif RADAR_KIND == LD2410
+radar_tracker::Decoder sensor(radar_tracker::Source::Presence);
+#elif RADAR_KIND == LD2410S
+radar_tracker::Decoder sensor(radar_tracker::Source::LowPower);
+#elif RADAR_KIND == LD1125H
+radar_tracker::Decoder sensor(radar_tracker::Source::Text);
+#elif RADAR_KIND == MR24HPC1
+radar_tracker::Decoder sensor(radar_tracker::Source::Seeed);
+#elif RADAR_KIND == DIGITAL_OUT
+radar_tracker::Decoder sensor(radar_tracker::Source::Digital);
+#else
+radar_tracker::Decoder sensor(radar_tracker::Source::Demo);
+#endif
 
-// UART pins for HLK-LD2450
-#define RADAR_RX_PIN 17
-#define RADAR_TX_PIN 18
+#if RADAR_KIND <= MR24HPC1
+#ifndef RADAR_PORT
+#define RADAR_PORT Serial1
+#endif
+auto &radarPort = RADAR_PORT;
+#endif
 
-// I2C pins for OLED
-#define I2C_SDA 8
-#define I2C_SCL 9
-
-// Create objects
-Adafruit_SSD1306 display(SCREEN_WIDTH, SCREEN_HEIGHT, &Wire, OLED_RESET);
-HLK_LD2450 radar(Serial1);
-RadarDisplay radarDisplay(&display);
-
-bool oledAvailable = false;
-unsigned long lastUpdate = 0;
-unsigned long lastSerial = 0;
-const unsigned long UPDATE_INTERVAL = 50;  // Update display every 50ms (20 FPS)
-const unsigned long SERIAL_INTERVAL = 100; // Stream JSON telemetry at ~10 Hz
+radar_tracker::Proximity zone;
+uint32_t lastSerial = 0, lastDisplay = 0;
+bool screenReady = false;
 
 void setup() {
-  // Initialize USB Serial for debugging and Web Serial telemetry
   Serial.begin(115200);
-  delay(1000);
-  Serial.println("ESP32-S3 Radar Tracker Starting...");
-  
-  // Initialize I2C and probe OLED addresses without halting if OLED is absent
-  Wire.begin(I2C_SDA, I2C_SCL);
-  const uint8_t oledAddresses[2] = {OLED_ADDR_PRIMARY, OLED_ADDR_SECONDARY};
-  for (int i = 0; i < 2; i++) {
-    uint8_t addr = oledAddresses[i];
-    Wire.beginTransmission(addr);
-    if (Wire.endTransmission() == 0 && display.begin(SSD1306_SWITCHCAPVCC, addr)) {
-      oledAvailable = true;
-      Serial.printf("OLED initialized at 0x%02X\n", addr);
-      break;
-    }
-  }
+#if ALERT_PIN >= 0
+  pinMode(ALERT_PIN, OUTPUT);
+  digitalWrite(ALERT_PIN, LOW);
+#endif
+  screenReady = beginScreen();
+#if RADAR_KIND == DIGITAL_OUT
+  pinMode(PRESENCE_PIN, INPUT);
+#elif RADAR_KIND <= MR24HPC1
+#ifdef ARDUINO_ARCH_ESP32
+  radarPort.setRxBufferSize(1024);
+  radarPort.begin(RADAR_BAUD, SERIAL_8N1, RADAR_RX_PIN, RADAR_TX_PIN);
+#else
+  radarPort.begin(RADAR_BAUD);
+#endif
+#endif
+}
 
-  if (oledAvailable) {
-    display.clearDisplay();
-    display.setTextSize(1);
-    display.setTextColor(SSD1306_WHITE);
-    display.setCursor(10, 20);
-    display.println(F("Radar Tracker"));
-    display.setCursor(10, 35);
-    display.println(F("Initializing..."));
-    display.display();
-    delay(1000);
-    radarDisplay.begin();
-  } else {
-    Serial.println(F("Warning: OLED not found at 0x3C/0x3D; continuing in serial-only mode."));
+void readSensor(uint32_t now) {
+  sensor.expire(now, RADAR_TIMEOUT_MS);
+#if RADAR_KIND <= MR24HPC1
+#if RADAR_KIND == MR24HPC1
+  static uint32_t lastQuery = 0;
+  if (uint32_t(now - lastQuery) >= 1000) {
+    lastQuery = now;
+    radarPort.write(radar_tracker::motionQuery, sizeof radar_tracker::motionQuery);
   }
-  
-  // Size RX ring buffer before Serial1.begin() for bursty 256000-baud frames
-  Serial1.setRxBufferSize(1024);
-  Serial1.begin(256000, SERIAL_8N1, RADAR_RX_PIN, RADAR_TX_PIN);
-  Serial.println("UART initialized at 256000 baud (RX buffer 1024 bytes)");
-  
-  Serial.println("Setup complete!");
-  delay(500);
+#endif
+  // Bound work even on a noisy or continuously busy UART.
+  for (int i = 0; i < 256 && radarPort.available(); ++i) {
+    int b = radarPort.read();
+    if (b < 0) break;
+    sensor.feed(uint8_t(b), now);
+  }
+#else
+  static uint32_t sampled = 0;
+  if (uint32_t(now - sampled) < 50) return;
+  sampled = now;
+  radar_tracker::Reading next = {};
+#if RADAR_KIND == DIGITAL_OUT
+  if (digitalRead(PRESENCE_PIN) == PRESENCE_LEVEL) next.state = radar_tracker::State::Present;
+#else
+  float phase = (now % 10000UL) * 0.00062831853f;
+  next.add(0, 900 * sinf(phase), 1800 + 1000 * cosf(phase), -63 * sinf(phase), 0);
+  next.add(1, -1500, 3600 + 500 * sinf(phase), 31 * cosf(phase), 0);
+#endif
+  sensor.publish(next, now);
+#endif
 }
 
 void loop() {
-  unsigned long currentMillis = millis();
-  
-  // Read radar data
-  radar.update();
-  
-  // Update display at regular intervals when OLED is present
-  if (oledAvailable && (currentMillis - lastUpdate >= UPDATE_INTERVAL)) {
-    lastUpdate = currentMillis;
-    
-    display.clearDisplay();
-    radarDisplay.drawRadarScreen();
-    
-    int targetCount = 0;
-    for (int i = 0; i < NUM_TARGETS; i++) {
-      if (RadarDisplay::isTargetInRange(radar.targets[i])) {
-        radarDisplay.plotTarget(radar.targets[i].distance_m, radar.targets[i].angle_deg, i);
-        targetCount++;
-      }
-    }
-    
-    radarDisplay.drawTargetInfo(radar.targets, targetCount);
-    display.display();
+  uint32_t now = millis();
+  readSensor(now);
+  zone.update(sensor, ZONE_CM, HYSTERESIS_CM);
+#if ALERT_PIN >= 0
+  digitalWrite(ALERT_PIN, zone.active ? HIGH : LOW);
+#endif
+  if (uint32_t(now - lastSerial) >= 100) {
+    lastSerial = now;
+    if (Serial) radar_tracker::telemetry(Serial, sensor, zone);
   }
-  
-  // Stream JSON telemetry compatible with docs/index.html Web Serial viewer
-  if (currentMillis - lastSerial >= SERIAL_INTERVAL) {
-    lastSerial = currentMillis;
-    Serial.print(F("{\"ld2450\":["));
-    bool first = true;
-    for (int i = 0; i < NUM_TARGETS; i++) {
-      if (RadarDisplay::isTargetInRange(radar.targets[i])) {
-        if (!first) {
-          Serial.print(',');
-        }
-        Serial.printf("[%d,%d,%d,%.2f]",
-                      radar.targets[i].x_mm,
-                      radar.targets[i].y_mm,
-                      radar.targets[i].speed_cm_s,
-                      radar.targets[i].distance_m);
-        first = false;
-      }
-    }
-    Serial.println(F("]}"));
+  if (screenReady && uint32_t(now - lastDisplay) >= 125) {
+    lastDisplay = now;
+    drawScreen(sensor, zone);
   }
-  
-  // Small delay to prevent overwhelming the CPU
-  delay(5);
+  delay(1);
 }

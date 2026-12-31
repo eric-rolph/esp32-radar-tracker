@@ -2,7 +2,11 @@
 
 Python utility scripts for working with the ESP32 Radar Tracker.
 
-## Requirements
+## Configure a board
+
+Run `python utils/configure.py --help` to list boards, radar protocols and displays. This tool only needs Python 3. It prints a PlatformIO configuration by default. Use `--save` to write `arduino/custom.ini`. See the [hardware guide](../HARDWARE.md#mix-and-match) for wiring and build examples.
+
+## Serial tools
 
 ```bash
 pip install pyserial

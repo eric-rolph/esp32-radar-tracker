@@ -76,3 +76,4 @@ com_port.txt
 *.temp
 tmp/
 temp/
+/arduino/custom.ini

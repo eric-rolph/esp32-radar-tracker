@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width,initial-scale=1" />
-<title>ESP32 HLK-LD2450 — Live Web Serial Radar Scope</title>
+<title>Radar Tracker — Live Web Serial Scope</title>
 <style>
   :root {
     --bg: #050d0c; --panel: #0a1816; --border: #173c35;
@@ -36,14 +36,29 @@
   .panel {
     background: rgba(10, 24, 22, 0.88); border: 1px solid var(--border); border-radius: 12px;
     padding: 14px; display: flex; flex-direction: column; gap: 12px;
+    min-width: 0; justify-content: center;
   }
-  canvas { width: 100%; height: 100%; min-height: 440px; border-radius: 10px; background: #040a09; display: block; }
+  #target-cards { display: grid; gap: 8px; }
+  #target-cards:empty { display: none; }
+  #state { color: var(--green); }
+  button:disabled { opacity: .5; cursor: default; }
+  @media (max-width: 600px) {
+    body { padding: 6px; gap: 8px; }
+    select, button { padding: 8px; }
+    .panel { padding: 8px; }
+  }
+  canvas { width: 100%; height: auto; aspect-ratio: 900 / 580; border-radius: 10px; background: #040a09; display: block; }
   .card {
     background: rgba(5, 13, 12, 0.85); border: 1px solid var(--border); border-radius: 10px; padding: 11px;
   }
   .card-h { display: flex; justify-content: space-between; font-size: 12px; font-weight: 700; margin-bottom: 6px; }
   .kv { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 10px; font-size: 11px; color: var(--muted); }
   .kv b { color: var(--text); }
+  #zone.inside { color: var(--amber); }
+  #scope { max-height: calc(100vh - 160px); object-fit: contain; }
+  #record.active { color: var(--amber); border-color: var(--amber); }
+  #state { text-transform: uppercase; }
+  .card-h, .kv { font-variant-numeric: tabular-nums; }
   .status { font-size: 11px; padding: 6px 10px; border-radius: 8px; border: 1px solid var(--border); background: #061210; }
   .footer { text-align: center; font-size: 11px; color: var(--muted); }
   .footer a { color: var(--green); text-decoration: none; }
@@ -52,20 +67,27 @@
 <body>
 <header>
   <div>
-    <h1>HLK-LD2450 // 24GHz mmWave RADAR SCOPE</h1>
-    <div class="sub">Zero-install Web Serial viewer for ESP32-S3 Radar Tracker (raw binary LD2450 + JSON telemetry)</div>
+    <h1>RADAR TRACKER // LIVE SCOPE</h1>
+    <div class="sub">Position, range and presence over Web Serial</div>
   </div>
   <div class="controls">
-    <select id="baud">
-      <option value="115200">115200 baud (ESP32 USB)</option>
+    <select aria-label="Serial speed" id="baud">
+      <option value="115200">115200 baud (Board USB)</option>
       <option value="256000">256000 baud (Raw LD2450)</option>
     </select>
-    <select id="range">
+    <select aria-label="Visible range" id="range">
+      <option value="2000">Range: 2 m</option>
       <option value="4000">Range: 4 m</option>
       <option value="6000" selected>Range: 6 m</option>
+      <option value="12000">Range: 12 m</option>
     </select>
-    <button id="btn-demo" class="active" onclick="startDemo()">Demo Mode</button>
-    <button id="btn-connect" class="primary" onclick="connectSerial()">Connect ESP32 (Web Serial)</button>
+    <select aria-label="Simulation type" id="simulation" onchange="startDemo()">
+      <option value="xy">Demo · Tracking</option>
+      <option value="range">Demo · Distance</option>
+      <option value="pin">Demo · Presence</option>
+    </select>
+    <button id="btn-demo" class="active" onclick="startDemo()">Run demo</button>
+    <button id="btn-connect" class="primary" onclick="connectSerial()">Connect board (Web Serial)</button>
     <button id="btn-disconnect" onclick="disconnectSerial()" disabled>Disconnect</button>
   </div>
 </header>
@@ -75,16 +97,21 @@
     <canvas id="scope" width="900" height="580"></canvas>
   </div>
   <div class="panel">
-    <div class="status" id="status-box">MODE: SIMULATED DEMO — plug in ESP32-S3 &amp; click Connect for live radar</div>
+    <div class="status" id="status-box">MODE: SIMULATED DEMO — plug in a board &amp; click Connect for live radar</div>
     <div id="target-cards"></div>
     <div class="card">
-      <div class="card-h"><span>SENSOR SPECS</span><span style="color:var(--green)">24 GHz FMCW</span></div>
+      <div class="card-h"><span id="sensor">LD2450</span><span id="state"></span></div>
       <div class="kv">
-        <span>Field of View</span><b>&plusmn;60&deg; Azimuth</b>
-        <span>Max Targets</span><b>3 Simultaneous</b>
-        <span>Update Rate</span><b>~10 Hz</b>
-        <span>Protocol</span><b>AA FF 03 00 .. 55 CC</b>
+        <span>Alert zone</span><b id="zone">—</b>
+        <span>Entries</span><b id="entries">—</b>
+        <span>Reports</span><b id="frames">—</b>
+        <span>Rejected</span><b id="rejected">—</b>
       </div>
+    </div>
+    <div class="controls">
+      <button id="record" onclick="toggleRecording()">Record CSV</button>
+      <button id="save" onclick="saveRecording()" disabled>Save CSV</button>
+      <span class="sub" id="rows"></span>
     </div>
   </div>
 </div>
@@ -93,6 +120,7 @@
   <a href="https://github.com/eric-rolph/esp32-radar-tracker">github.com/eric-rolph/esp32-radar-tracker</a> &middot; MIT License
 </div>
 
+<script src="telemetry.js"></script>
 <script>
 const COLORS = ['#22e884', '#38bdf8', '#fbbf24'];
 const STALE_TIMEOUT_MS = 800;
@@ -114,17 +142,71 @@ function decodeSigned16(lo, hi) {
   return raw === 0 ? 0 : -raw;
 }
 
-function toFiniteNumber(val) {
-  if (typeof val === 'number') return Number.isFinite(val) ? val : null;
-  if (typeof val === 'string' && val.trim() !== '') {
-    const n = Number(val);
-    return Number.isFinite(n) ? n : null;
+let report = null;
+let recording = false;
+let rows = [];
+let lastDemo = -Infinity;
+let demoFrames = 0, demoEntries = 0, demoInside = false;
+const byId = id => document.getElementById(id);
+
+function toggleRecording() {
+  recording = !recording;
+  if (recording) rows = [];
+  byId('record').textContent = recording ? 'Stop' : 'Record CSV';
+  byId('record').classList.toggle('active', recording);
+  byId('save').disabled = !rows.length;
+  byId('rows').textContent = rows.length + ' rows';
+}
+
+function saveRecording() {
+  const header = 'time_iso,mode,sensor,state,zone,entries,range_cm,target,x_mm,y_mm,speed_cm_s';
+  const blob = new Blob([[header, ...rows].join('\r\n')], {type:'text/csv'});
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(blob);
+  link.download = 'radar-' + Date.now() + '.csv';
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+}
+
+function receive(next) {
+  if (!next) return;
+  if (mode === 'serial' && !report) {
+    byId('status-box').textContent = 'LIVE · ' + byId('baud').value + ' baud · ' + next.sensor;
   }
-  return null;
+  if (report?.sensor !== next.sensor || next.state === 'unknown') {
+    for (const trail of trails) trail.length = 0;
+  }
+  if (mode === 'demo') {
+    if (next.tracking) {
+      next.range = Math.round(Math.min(...next.targets.map(t => Math.hypot(t.x_mm, t.y_mm))) / 10);
+    }
+    if (next.range != null) next.zone = next.range <= (demoInside ? 140 : 120);
+    if (next.zone && !demoInside) ++demoEntries;
+    demoInside = next.zone;
+    Object.assign(next, {frames: ++demoFrames, entries: demoEntries, rejected: 0});
+  }
+  report = next;
+  updateTargets(next.targets);
+  if (!recording) return;
+  const stamp = new Date().toISOString();
+  const base = [stamp, mode, next.sensor, next.state, next.zone, next.entries, next.range];
+  if (!targets.length) rows.push([...base, '', '', '', ''].join(','));
+  targets.forEach((t,i) => rows.push([...base, i + 1, t.x_mm, t.y_mm, t.speed_cm_s].join(',')));
+  byId('rows').textContent = rows.length + ' rows';
+  byId('save').disabled = false;
+  if (rows.length >= 30000) toggleRecording();
+}
+
+function clearReport() {
+  report = null;
+  for (const trail of trails) trail.length = 0;
+  updateTargets([], true);
 }
 
 function setSerialControls(connected) {
-  document.getElementById('btn-disconnect').disabled = !connected;
+  byId('btn-disconnect').disabled = !connected;
+  byId('btn-connect').disabled = connected;
+  byId('baud').disabled = connected;
   document.getElementById('btn-connect').classList.toggle('active', connected);
 }
 
@@ -153,7 +235,17 @@ function renderCards(force = false) {
   }
   cardsDirty = false;
   lastCardsRenderMs = nowMs;
-  const host = document.getElementById('target-cards');
+  const host = byId('target-cards');
+  for (const key of ['sensor', 'state', 'entries', 'frames', 'rejected']) {
+    byId(key).textContent = report?.[key] ?? '—';
+  }
+  byId('zone').classList.toggle('inside', !!report?.zone);
+  byId('zone').textContent = report?.zone == null || report.state === 'unknown' ? '—' :
+    (report.zone ? 'Inside' : 'Outside');
+  if (report && !report.tracking) {
+    host.textContent = '';
+    return;
+  }
   host.innerHTML = [0, 1, 2].map(i => {
     const t = targets[i];
     const col = COLORS[i];
@@ -178,8 +270,12 @@ function renderCards(force = false) {
 async function startDemo() {
   await disconnectSerial(false);
   mode = 'demo';
+  clearReport();
+  lastDemo = -Infinity;
+  demoFrames = demoEntries = 0;
+  demoInside = false;
   document.getElementById('btn-demo').classList.add('active');
-  document.getElementById('status-box').textContent = 'MODE: SIMULATED DEMO — 3 moving targets in +/-60 deg cone';
+  document.getElementById('status-box').textContent = 'SIMULATED DEMO — no board required';
   renderCards(true);
 }
 
@@ -200,31 +296,20 @@ async function releaseSerialResources() {
 }
 
 async function disconnectSerial(updateStatus = true) {
+  if (mode === 'serial') {
+    mode = 'idle';
+    clearReport();
+    if (updateStatus) byId('status-box').textContent = 'Disconnected. Connect a board or run the demo.';
+  }
   if (!closingPromise) {
-    closingPromise = releaseSerialResources().finally(() => {
-      closingPromise = null;
-    });
+    closingPromise = releaseSerialResources().finally(() => { closingPromise = null; });
   }
   await closingPromise;
-  if (updateStatus && mode === 'serial') {
-    mode = 'idle';
-    for (let i = 0; i < 3; i++) trails[i].length = 0;
-    updateTargets([], true);
-    document.getElementById('status-box').textContent = 'DISCONNECTED — click Connect ESP32 or Demo Mode';
-  }
 }
 
 if ('serial' in navigator) {
-  navigator.serial.addEventListener('disconnect', async (event) => {
-    if (port && (!event || !event.target || event.target === port)) {
-      await disconnectSerial(false);
-      if (mode === 'serial') {
-        mode = 'idle';
-        for (let i = 0; i < 3; i++) trails[i].length = 0;
-        updateTargets([], true);
-        document.getElementById('status-box').textContent = 'USB device disconnected.';
-      }
-    }
+  navigator.serial.addEventListener('disconnect', event => {
+    if (port && event.target === port) disconnectSerial();
   });
 }
 
@@ -234,30 +319,40 @@ async function connectSerial() {
     return;
   }
   await disconnectSerial(false);
+  let selected;
+  byId('btn-connect').disabled = true;
+  byId('btn-demo').disabled = true;
+  byId('simulation').disabled = true;
   try {
-    port = await navigator.serial.requestPort();
+    selected = await navigator.serial.requestPort();
+    port = selected;
     const baudRate = Number(document.getElementById('baud').value);
     await port.open({ baudRate });
     mode = 'serial';
     runningSerial = true;
+    byId('btn-demo').disabled = false;
+    byId('simulation').disabled = false;
     lastTargetUpdateMs = performance.now();
-    for (let i = 0; i < 3; i++) trails[i].length = 0;
-    updateTargets([], true);
+    clearReport();
     document.getElementById('btn-demo').classList.remove('active');
     setSerialControls(true);
-    document.getElementById('status-box').textContent = `CONNECTED (${baudRate} baud) — streaming live HLK-LD2450 data`;
+    document.getElementById('status-box').textContent = `CONNECTED (${baudRate} baud) — listening for reports`;
 
     reader = port.readable.getReader();
     let binBuf = [];
-    let textBuf = '';
+    const acceptChunk = lineReader(receive);
     const dec = new TextDecoder();
 
     while (runningSerial) {
       const { value, done } = await reader.read();
-      if (done || !runningSerial) break;
+      if (done || !runningSerial || port !== selected) break;
       if (!value) continue;
 
-      // 1. Raw binary LD2450 frame scanner (AA FF 03 00 ... 55 CC)
+      if (baudRate === 115200) {
+        acceptChunk(dec.decode(value, {stream:true}));
+        continue;
+      }
+      // Raw binary LD2450 frame scanner (AA FF 03 00 ... 55 CC)
       for (let i = 0; i < value.length; i++) binBuf.push(value[i]);
       while (binBuf.length >= 30) {
         const idx = binBuf.findIndex((b, k) =>
@@ -275,7 +370,8 @@ async function connectSerial() {
             const spd = decodeSigned16(binBuf[o + 4], binBuf[o + 5]);
             if (x !== 0 || y !== 0) parsed.push({ x_mm: x, y_mm: y, speed_cm_s: spd });
           }
-          updateTargets(parsed);
+          receive({sensor: 'LD2450', tracking: true, targets: parsed,
+            state: parsed.length ? 'present' : 'clear'});
           binBuf = binBuf.slice(30);
         } else {
           binBuf = binBuf.slice(1);
@@ -283,36 +379,19 @@ async function connectSerial() {
       }
       if (binBuf.length > 512) binBuf = binBuf.slice(-30);
 
-      // 2. JSON telemetry line parser from CircuitPython code.py / Arduino: {"ld2450":[[x,y,spd,dist],...]}
-      textBuf += dec.decode(value, { stream: true });
-      const lines = textBuf.split(/\r?\n/);
-      textBuf = lines.pop() || '';
-      for (const ln of lines) {
-        if (ln.includes('"ld2450"')) {
-          try {
-            const j = JSON.parse(ln.slice(ln.indexOf('{')));
-            if (Array.isArray(j.ld2450)) {
-              const validTargets = [];
-              for (const row of j.ld2450) {
-                if (!Array.isArray(row) || row.length < 3) continue;
-                const x = toFiniteNumber(row[0]);
-                const y = toFiniteNumber(row[1]);
-                const spd = toFiniteNumber(row[2]);
-                if (x !== null && y !== null && spd !== null) {
-                  validTargets.push({ x_mm: x, y_mm: y, speed_cm_s: spd });
-                }
-              }
-              updateTargets(validTargets);
-            }
-          } catch {}
-        }
-      }
     }
+    if (port === selected && runningSerial) byId('status-box').textContent = 'Serial stream ended.';
   } catch (err) {
-    runningSerial = false;
-    document.getElementById('status-box').textContent = `Serial disconnected: ${err.message || err}`;
+    if (!selected || port === selected) {
+      byId('status-box').textContent = (mode === 'demo' ? 'Demo running. ' : '') +
+        'Serial connection closed. ' + (err.message || err);
+    }
   } finally {
-    await releaseSerialResources();
+    if (!selected || port === selected) {
+      byId('btn-demo').disabled = false;
+      byId('simulation').disabled = false;
+      await disconnectSerial(false);
+    }
   }
 }
 
@@ -321,16 +400,26 @@ function drawScope(now) {
   const maxMm = Number(document.getElementById('range').value);
   const nowMs = performance.now();
 
-  if (mode === 'demo') {
+  if (mode === 'demo' && now - lastDemo >= 100) {
+    lastDemo = now;
     const t = now / 1000;
-    updateTargets([
-      { x_mm: Math.round(Math.sin(t * 0.55) * 1450), y_mm: Math.round(2200 + Math.cos(t * 0.42) * 900), speed_cm_s: Math.round(-Math.sin(t * 0.42) * 38) },
+    const demo = byId('simulation').value;
+    if (demo !== 'xy') {
+      const gpio = demo === 'pin';
+      const range = Math.round(230 + 170 * Math.sin(t));
+      const active = Math.sin(t) < 0;
+      receive({sensor: gpio ? 'GPIO' : 'LD2410', tracking:false, targets:[],
+        state: gpio ? (active ? 'present' : 'clear') : 'moving',
+        range: gpio ? null : range, zone: gpio ? active : range <= 120});
+    } else receive({sensor:'LD2450', tracking:true, state:'present', targets:[
+      { x_mm: Math.round(Math.sin(t * 0.55) * 1450), y_mm: Math.round(2000 + Math.cos(t * 0.42) * 1020), speed_cm_s: Math.round(-Math.sin(t * 0.42) * 43) },
       { x_mm: Math.round(-900 + Math.cos(t * 0.31) * 1100), y_mm: Math.round(3700 + Math.sin(t * 0.28) * 700), speed_cm_s: Math.round(Math.cos(t * 0.28) * 20) },
       { x_mm: Math.round(1150 + Math.sin(t * 0.22) * 500), y_mm: Math.round(4550 + Math.cos(t * 0.25) * 450), speed_cm_s: Math.round(-Math.sin(t * 0.25) * 11) },
-    ]);
+    ]});
   } else if (mode === 'serial') {
-    if (targets.length > 0 && lastTargetUpdateMs > 0 && (nowMs - lastTargetUpdateMs) > STALE_TIMEOUT_MS) {
-      updateTargets([], true);
+    if (report && lastTargetUpdateMs > 0 && (nowMs - lastTargetUpdateMs) > STALE_TIMEOUT_MS) {
+      byId('status-box').textContent = 'Connected. No recent USB reports.';
+      clearReport();
     }
     for (let i = 0; i < 3; i++) {
       if (trails[i].length && (nowMs - trails[i][trails[i].length - 1].ts) > 1200) {
@@ -346,6 +435,30 @@ function drawScope(now) {
   const cx = w / 2, cy = h - 42;
   const R = Math.min(w * 0.44, h - 84);
   ctx.clearRect(0, 0, w, h);
+
+  if (report && !report.tracking) {
+    const gpio = ['GPIO', 'MR24HPC1'].includes(report.sensor);
+    const color = report.zone ? '#fbbf24' : '#22e884';
+    ctx.save();
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#91bbae';
+    ctx.font = '24px monospace';
+    ctx.fillText(gpio ? 'PRESENCE' : 'DISTANCE  /  NO BEARING', cx, 145);
+    ctx.fillStyle = color;
+    ctx.font = 'bold 76px monospace';
+    ctx.fillText(report.range ? (report.range / 100).toFixed(2) + ' m' : report.state.toUpperCase(), cx, 280);
+    if (!gpio) {
+      ctx.fillStyle = '#173c35';
+      ctx.fillRect(90, 352, w - 180, 16);
+      ctx.fillStyle = color;
+      ctx.fillRect(90, 352, (w - 180) * Math.min(1, (report.range || 0) * 10 / maxMm), 16);
+      ctx.font = '22px monospace';
+      ctx.fillText('0 m', 90, 409);
+      ctx.fillText(maxMm / 1000 + ' m', w - 90, 409);
+    }
+    ctx.restore();
+    return;
+  }
 
   // Subtle glow cone
   ctx.save();
@@ -381,6 +494,17 @@ function drawScope(now) {
     ctx.stroke();
   }
 
+  if (mode === 'demo') {
+    ctx.beginPath();
+    ctx.arc(cx, cy, R * 1200 / maxMm, -Math.PI * 5 / 6, -Math.PI / 6);
+    ctx.strokeStyle = report?.zone ? '#fbbf24' : '#fbbf2488';
+    ctx.setLineDash([5, 6]);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.fillStyle = '#fbbf24';
+    ctx.font = '13px monospace';
+    ctx.fillText('Alert zone  1.2 m', 24, h - 24);
+  }
   // Animated sweep beam
   sweepAngle += sweepDir * 1.15;
   if (sweepAngle >= 60) sweepDir = -1;
@@ -404,6 +528,7 @@ function drawScope(now) {
     const col = COLORS[i];
     const tr = trails[i];
     tr.forEach((pt, idx) => {
+      if (Math.hypot(pt.x, pt.y) > maxMm) return;
       const px = cx + (pt.x / maxMm) * R;
       const py = cy - (pt.y / maxMm) * R;
       ctx.beginPath();
@@ -412,13 +537,13 @@ function drawScope(now) {
       ctx.fill();
     });
     const t = targets[i];
-    if (!t) continue;
+    if (!t || Math.hypot(t.x_mm, t.y_mm) > maxMm) continue;
     const px = cx + (t.x_mm / maxMm) * R;
     const py = cy - (t.y_mm / maxMm) * R;
     ctx.beginPath(); ctx.arc(px, py, 16, 0, Math.PI * 2); ctx.fillStyle = col + '33'; ctx.fill();
     ctx.beginPath(); ctx.arc(px, py, 7, 0, Math.PI * 2); ctx.fillStyle = col; ctx.fill();
     ctx.fillStyle = '#ecfdf5'; ctx.font = 'bold 12px monospace';
-    ctx.fillText(`T${i + 1} ${(Math.hypot(t.x_mm, t.y_mm) / 1000).toFixed(2)}m`, px + 12, py - 8);
+    ctx.fillText(`T${i + 1} ${(Math.hypot(t.x_mm, t.y_mm) / 1000).toFixed(2)}m`, Math.min(w - 80, px + 12), py - 8);
   }
   ctx.restore();
 }

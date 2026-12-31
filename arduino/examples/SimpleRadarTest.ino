@@ -7,6 +7,7 @@
  * No OLED display required - just ESP32-S3 and radar
  */
 
+// In the Arduino IDE copy both HLK_LD2450.h and RadarCore.h beside the sketch.
 #include "HLK_LD2450.h"
 
 #define RADAR_RX_PIN 17
