@@ -23,7 +23,9 @@ def test_keep_board_and_replace_peripherals():
     config = load_profiles()
     text = compose(config, "nucleo-f411re", "LD2450", "NO_SCREEN")
     assert "-DENABLE_HWSERIAL1" in text and "-DPIN_SERIAL1_RX=PA10" in text
-    assert "lib_deps" not in text and "TFT" not in text
+    assert "lib_deps" not in text and "TFT" not in text and "compat" not in text
+    text = compose(config, "nucleo-f411re", "LD2450", "TFT_ILI9341", tft=(10, 9, 7))
+    assert "-Icompat/stm32" in text and "-Dcompat" not in text
     text = compose(config, "pros3", "LD2410", "OLED_64", baud=115200)
     assert "RADAR_RX_PIN=44" in text and "RADAR_BAUD=115200" in text
     assert "SSD1306" in text

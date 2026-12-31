@@ -23,6 +23,8 @@ def compose(config, board, sensor, screen, *, tft=None, presence=None,
     base = config["env:" + board]
     flags = {}
     for flag in base.get("build_flags", "").split():
+        if not flag.startswith("-D"):
+            continue
         key, _, value = flag[2:].partition("=")
         if key not in ("SCREEN", "RADAR_KIND", "PRESENCE_PIN", "TFT_CS", "TFT_DC", "TFT_RST"):
             flags[key] = value
@@ -89,6 +91,8 @@ def compose(config, board, sensor, screen, *, tft=None, presence=None,
     if DRIVERS[screen]:
         parts.append("lib_deps = " + config["drivers"][DRIVERS[screen]])
     parts.append("build_flags =")
+    if board == "nucleo-f411re" and screen == "TFT_ILI9341":
+        parts.append("    -Icompat/stm32")
     parts.extend(f"    -D{k}" + (f"={v}" if v != "" else "") for k, v in flags.items())
     return "\n".join(parts) + "\n"
 

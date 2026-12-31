@@ -30,6 +30,18 @@ Run `pio run -e NAME` inside [arduino/](arduino/) to compile. Each row describes
 - USB telemetry uses `Serial`. Keep the radar on a separate hardware UART. Use the native USB connector on S3 boards. The Nucleo uses USART1 for radar, leaving USART2 for ST-Link. The Uno R3 has no spare hardware UART in this setup.
 - Check reserved pins on the selected board. For example, avoid boot straps and the serial console shown in the [C3 pin table](https://docs.espressif.com/projects/arduino-esp32/en/latest/boards/ESP32-C3-DevKitM-1.html). Check flash and PSRAM assignments before selecting SPI pins. ProS3 GPIO17/18 operate its RGB LED.
 
+### ESP32-C3 compiler troubleshooting
+
+If PlatformIO reports `idf_tools.py installation failed` followed by a missing `riscv32-esp-elf-g++`, the RISC-V toolchain is incomplete. Repair that package first. On Windows with Arduino ESP32 3.3.3 already installed, this session-only fallback worked with the local pioarduino 54.3.21 platform and GCC 14.2. Run from `arduino/` in PowerShell.
+
+```powershell
+$compiler = "$env:LOCALAPPDATA/Arduino15/packages/esp32/tools/esp-rv32/2507/bin"
+if (Test-Path "$compiler/riscv32-esp-elf-g++.exe") {
+    $env:Path = "$compiler;$env:Path"
+    pio run -e esp32-c3
+}
+```
+
 ## Sensor modes
 
 Use these names for `RADAR_KIND` in Arduino and the quoted name for `SENSOR` in CircuitPython. Both firmwares use 8N1 for UART inputs. Check the module's configured baud rate. Changing a firmware setting does not reprogram the module.
@@ -61,6 +73,8 @@ All Arduino screens use Adafruit GFX. PlatformIO pulls the selected driver and d
 | `TFT_ST7735` | Adafruit ST7735 and ST7789 Library, 128×160 black tab | Hardware SPI |
 | `TFT_ST7789` | Same library, 240×240 by default | Hardware SPI |
 | `TFT_ILI9341` | Adafruit ILI9341, 240×320 | Hardware SPI |
+
+For Nucleo with ILI9341, use PlatformIO. The preset adds a [compatibility header](arduino/compat/stm32/wiring_private.h) for Adafruit ILI9341 1.7.1 on STM32duino 3.
 
 Use the board's Wire pins for I²C. ESP32 users can set both `OLED_SDA` and `OLED_SCL`. SPI needs hardware SCK and MOSI, plus CS, DC and RST. Check the panel's backlight requirements. Set `SCREEN_ROTATION` from 0 through 3, and `TFT_WIDTH` and `TFT_HEIGHT` for ST7789 variants supported by the library. Use landscape for 128×32. The compact layout shows text. Larger panels plot targets out to 6 m. The scope range selector only changes the browser view.
 
